@@ -38,3 +38,7 @@ void Safety::set_sensors_bad(bool bad) {
     if (bad) _faults |= FAULT_SENSOR_BAD;
     else _faults = (uint8_t)(_faults & ~FAULT_SENSOR_BAD);
 }
+void Safety::set_gps_no_fix(bool no_fix) {
+    if (no_fix) _faults |= FAULT_GPS_NO_FIX;
+    else _faults = (uint8_t)(_faults & ~FAULT_GPS_NO_FIX);
+}

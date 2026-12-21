@@ -24,7 +24,15 @@ bool stream_server_running() {
 
 static esp_err_t status_handler(httpd_req_t *req) {
     char page[768];
-    IPAddress ip = WiFi.getMode() == WIFI_AP ? WiFi.softAPIP() : WiFi.localIP();
+    /* Report whichever interface has an IP (STA preferred, fallback AP). */
+    IPAddress ip;
+    if (WiFi.getMode() == WIFI_STA && WiFi.status() == WL_CONNECTED) {
+        ip = WiFi.localIP();
+    } else if (WiFi.getMode() == WIFI_AP_STA || WiFi.getMode() == WIFI_AP) {
+        ip = WiFi.softAPIP();
+    } else {
+        ip = WiFi.localIP();
+    }
     int n = snprintf(page, sizeof(page),
         "<!DOCTYPE html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"

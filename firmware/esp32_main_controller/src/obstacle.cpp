@@ -9,10 +9,14 @@ ObstacleSensors::~ObstacleSensors() {}
 bool ObstacleSensors::begin() {
     pinMode(US_LEFT_TRIG_GPIO, OUTPUT);
     pinMode(US_LEFT_ECHO_GPIO, INPUT);
+    /* Right ultrasonic not used (bin status only on left sensor).
+     * GPIO13 is left free for GPS UART TX — do not reconfigure it here. */
+#if US_RIGHT_TRIG_GPIO != 255
     pinMode(US_RIGHT_TRIG_GPIO, OUTPUT);
     pinMode(US_RIGHT_ECHO_GPIO, INPUT);
-    digitalWrite(US_LEFT_TRIG_GPIO, LOW);
     digitalWrite(US_RIGHT_TRIG_GPIO, LOW);
+#endif
+    digitalWrite(US_LEFT_TRIG_GPIO, LOW);
     return true;
 }
 
@@ -39,14 +43,23 @@ bool ObstacleSensors::read() {
     }
     _last_read_ms = now;
 
+    /* Left ultrasonic: bin status only (debris distance). Never blocks movement. */
     float l = read_one(US_LEFT_TRIG_GPIO, US_LEFT_ECHO_GPIO);
-    float r = read_one(US_RIGHT_TRIG_GPIO, US_RIGHT_ECHO_GPIO);
-
     _left_valid = (l >= 0);
-    _right_valid = (r >= 0);
     _left_cm = _left_valid ? l : -1.0f;
+
+    /* Right ultrasonic: not used. GPIO13 is reserved for GPS TX. */
+#if US_RIGHT_TRIG_GPIO != 255
+    float r = read_one(US_RIGHT_TRIG_GPIO, US_RIGHT_ECHO_GPIO);
+    _right_valid = (r >= 0);
     _right_cm = _right_valid ? r : -1.0f;
-    return _left_valid && _right_valid;
+#else
+    _right_valid = false;
+    _right_cm = -1.0f;
+#endif
+
+    /* Bin status is left-sensor only. Return left validity for telemetry. */
+    return _left_valid;
 }
 
 int ObstacleSensors::clearer_side() const {

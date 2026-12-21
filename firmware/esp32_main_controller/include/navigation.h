@@ -27,6 +27,7 @@ class ObstacleSensors;
 class Conveyor;
 class Safety;
 class SerialRx;
+class GPS;
 
 class Navigation {
 public:
@@ -35,7 +36,7 @@ public:
 
     /* Inject dependencies. */
     void attach(MotorDriver *motors, ObstacleSensors *obs, Conveyor *conv,
-                Safety *safety, SerialRx *rx);
+                Safety *safety, SerialRx *rx, GPS *gps);
 
     /* Call once per loop iteration. */
     void update();
@@ -82,6 +83,7 @@ private:
     Conveyor *_conv;
     Safety *_safety;
     SerialRx *_rx;
+    GPS *_gps;
 
     nav_state_t _state;
     bool _autonomous;
@@ -100,6 +102,8 @@ private:
     uint16_t _waste_counts[4];
     uint8_t  _counted_class;
     uint32_t _last_count_ms;
+    uint32_t _conv_collection_started_ms;   /* ms when conveyor started in COLLECT */
+    float    _bin_distance_before_collect;  /* left_cm when collection started (bin verification) */
 };
 
 #endif /* NAVIGATION_H */

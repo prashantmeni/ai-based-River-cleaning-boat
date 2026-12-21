@@ -42,6 +42,11 @@ public:
     const uint8_t *dbg() const { return _dbg; }
     uint32_t drops() const;
 
+    /* Send a framed ESP-NOW datagram to the ESP32-CAM. Handles Wi-Fi
+     * channel resync (STA may have moved the radio off channel 1) before
+     * transmitting so the send does not silently fail. */
+    bool send_frame(uint8_t type, const uint8_t *payload, uint16_t payload_len);
+
 private:
     protocol_rx_t _rx;
     DetectionCb _cb_det;
@@ -56,6 +61,7 @@ private:
     uint8_t _last_err;
     uint8_t _dbg[20];
     uint8_t _dbg_n;
+    uint8_t _wire[PROTOCOL_MAX_FRAME];
 };
 
 #endif /* SERIAL_RX_H */

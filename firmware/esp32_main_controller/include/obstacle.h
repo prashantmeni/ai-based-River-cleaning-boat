@@ -17,7 +17,9 @@ public:
 
     bool begin();
 
-    /* Trigger + read both sensors. Returns true if both readings valid. */
+    /* Trigger + read sensors. Left sensor = bin status only (never blocks movement).
+     * Right ultrasonic not used — GPIO13 is reserved for GPS TX.
+     * Returns true if left (bin) reading is valid. */
     bool read();
 
     /* Distance in cm, or -1 if invalid. */

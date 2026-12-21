@@ -19,14 +19,18 @@ export interface AppSettings {
   csvLogEnabled: boolean;
   /** Show the satellite map on Overview / Navigation. */
   mapEnabled: boolean;
+  /** ESP32-CAM MJPEG stream URL (e.g. http://192.168.4.2:8080/stream).
+   *  Empty means no live video is shown (detection-only mode). */
+  cameraStreamUrl: string;
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
   wsUrl: "wss://broker.hivemq.com:8884/mqtt",
   manualPwm: 150,
-  commandDurationMs: 600,
+  commandDurationMs: 0,
   csvLogEnabled: false,
   mapEnabled: true,
+  cameraStreamUrl: "",
 };
 
 export function loadSettings(): AppSettings {

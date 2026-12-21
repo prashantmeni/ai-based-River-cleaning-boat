@@ -121,6 +121,8 @@ typedef struct __attribute__((packed)) {
 #define DIAG_CMD_AUTONOMOUS_ON    7
 #define DIAG_CMD_AUTONOMOUS_OFF   8
 #define DIAG_CMD_CAM_FLASH        9
+#define DIAG_CMD_MOTOR_LEFT       10  /* left motor only, value=PWM, duration_ms */
+#define DIAG_CMD_MOTOR_RIGHT      11  /* right motor only, value=PWM, duration_ms */
 
 /* -----------------------------------------------------------------------
  * Wi-Fi provisioning payload (PROTOCOL_MSG_WIFI_CONFIG)

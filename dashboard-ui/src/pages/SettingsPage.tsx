@@ -29,6 +29,7 @@ export function SettingsPage() {
   const { active: demoActive, scenario, startDemo, stopDemo } = useDemo();
   const { show } = useToast();
 
+  /* --- Connection endpoint (local state + save, like wsUrl) --- */
   const [wsUrl, setWsUrl] = useState(settings.wsUrl);
   const [dirtyWs, setDirtyWs] = useState(false);
 
@@ -47,23 +48,58 @@ export function SettingsPage() {
     show("Endpoint saved", "ok", v);
   };
 
+  /* --- Camera stream URL (local state + save) --- */
+  const [camUrl, setCamUrl] = useState(settings.cameraStreamUrl);
+  const [dirtyCam, setDirtyCam] = useState(false);
+
+  const saveCam = () => {
+    update({ cameraStreamUrl: camUrl.trim() });
+    setDirtyCam(false);
+    show("Camera stream URL saved", "ok");
+  };
+
+  /* --- Manual controls (local state + save) --- */
+  const [manualPwm, setManualPwm] = useState(settings.manualPwm);
+  const [commandDurationMs, setCommandDurationMs] = useState(
+    settings.commandDurationMs,
+  );
+  const [dirtyManual, setDirtyManual] = useState(false);
+
+  const saveManual = () => {
+    update({ manualPwm, commandDurationMs });
+    setDirtyManual(false);
+    show("Manual control defaults saved", "ok");
+  };
+
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold">System Settings</h1>
           <p className="text-xs text-t-secondary">
-            Connection, controls and display preferences — stored in this
-            browser (localStorage)
+            Connection, camera, controls and data — stored in this browser
+            (localStorage)
           </p>
         </div>
         <StatusPill
-          tone={conn.status === "online" ? "ok" : conn.status === "demo" ? "demo" : conn.status === "stale" ? "warn" : "crit"}
+          tone={
+            conn.status === "online"
+              ? "ok"
+              : conn.status === "demo"
+                ? "demo"
+                : conn.status === "stale"
+                  ? "warn"
+                  : "crit"
+          }
           label={`LINK ${conn.status.toUpperCase()}`}
         />
       </header>
 
+      {/* ========================================================================
+       *  COLUMN 1 — CONNECTION & CAMERA
+       * ======================================================================== */}
       <div className="grid gap-4 lg:grid-cols-2">
+        {/* Connection */}
         <Panel
           title="Connection"
           subtitle="Cloud MQTT or direct WebSocket to the boat"
@@ -89,12 +125,18 @@ export function SettingsPage() {
               placeholder="ws://192.168.4.1:81"
               spellCheck={false}
             />
-            <button type="button" className="btn-primary text-xs" disabled={!dirtyWs} onClick={saveWs}>
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={!dirtyWs}
+              onClick={saveWs}
+            >
               <Save className="h-3.5 w-3.5" /> Save
             </button>
           </div>
           <p className="mt-1 text-[11px] text-t-secondary">
-            Current: <span className="font-mono">{conn.url || settings.wsUrl}</span>
+            Current:{" "}
+            <span className="font-mono">{conn.url || settings.wsUrl}</span>
           </p>
 
           <div className="mt-3 rounded-lg border border-t-border bg-elevated p-3 text-[11px] leading-relaxed text-t-secondary">
@@ -102,26 +144,26 @@ export function SettingsPage() {
             <b className="text-t-primary">Two ways to connect:</b>
             <ul className="mt-1 list-inside list-disc space-y-1">
               <li>
-                <b className="text-t-primary">Direct Wi-Fi (no internet needed):</b>{" "}
-                enter{" "}
-                <span className="font-mono text-t-primary">ws://192.168.4.1:81</span>{" "}
-                and join the <span className="font-mono">RiverClean-Boat</span> Wi-Fi
-                (password in firmware <span className="font-mono">boat_config.h</span>).
-                The ESP32 serves its own WebSocket gateway. Internet is NOT available
-                while connected to the boat.
+                <b className="text-t-primary">Direct Wi-Fi (no internet):</b>{" "}
+                <span className="font-mono text-t-primary">
+                  ws://192.168.4.1:81
+                </span>{" "}
+                — join the <span className="font-mono">RiverClean-Boat</span>
+                Wi-Fi (password in firmware <span className="font-mono">boat_config.h</span>).
+                Internet is NOT available while connected to the boat AP.
               </li>
               <li>
-                <b className="text-t-primary">Cloud MQTT (internet needed):</b>{" "}
+                <b className="text-t-primary">Cloud MQTT (internet):</b>{" "}
                 <span className="font-mono text-t-primary">
                   wss://broker.hivemq.com:8884/mqtt
                 </span>{" "}
-                — works from anywhere with internet; the boat needs a router link too.
+                — works from anywhere; the boat needs a router link too.
               </li>
             </ul>
-            The ESP32 keeps ESP-NOW on channel 1 while hosting the AP. Any endpoint
-            containing <span className="font-mono">/mqtt</span> is treated as a
-            broker; every other <span className="font-mono">ws://</span> endpoint is
-            a direct gateway.
+            Any endpoint containing{" "}
+            <span className="font-mono">/mqtt</span> is treated as a broker;
+            every other <span className="font-mono">ws://</span> endpoint is a
+            direct gateway.
           </div>
 
           <div className="mt-3 flex gap-2">
@@ -131,7 +173,7 @@ export function SettingsPage() {
               disabled={demoActive}
               onClick={() => {
                 connectionManager.disconnect();
-                connectionManager.connect(settings.wsUrl);
+                connectionManager.connect(wsUrl); /* use edited value */
                 show("Reconnecting…", "info");
               }}
             >
@@ -151,13 +193,47 @@ export function SettingsPage() {
           </div>
         </Panel>
 
-        <Panel title="Camera & map" subtitle="Vision is detection-only — no video stream">
-          <p className="text-[11px] leading-relaxed text-t-secondary">
-            The ESP32-CAM no longer serves an MJPEG stream: it captures
-            160×120 grayscale frames, runs the on-device waste detector and
-            sends <b className="text-t-primary">name · accuracy · position</b>{" "}
-            over ESP-NOW to the main controller, which publishes them to this
-            dashboard over MQTT (see AI Camera page).
+        {/* Camera & stream */}
+        <Panel title="Camera & stream" subtitle="ESP32-CAM MJPEG video">
+          <label className="block text-[11px] font-medium uppercase tracking-wider text-t-secondary">
+            CAM stream URL
+          </label>
+          <div className="mt-1 flex gap-2">
+            <input
+              type="text"
+              value={camUrl}
+              onChange={(e) => {
+                setCamUrl(e.target.value);
+                setDirtyCam(true);
+              }}
+              className="flex-1 rounded-lg border border-t-border bg-elevated px-3 py-2 font-mono text-xs text-t-primary focus:border-secondary focus:outline-none"
+              placeholder="http://192.168.4.2:8080/stream"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn-secondary text-xs"
+              disabled={!dirtyCam}
+              onClick={saveCam}
+            >
+              <Save className="h-3.5 w-3.5" /> Save
+            </button>
+            <button
+              type="button"
+              className="btn-secondary text-xs"
+              onClick={() => {
+                setCamUrl("");
+                setDirtyCam(true);
+                saveCam();
+              }}
+            >
+              Clear
+            </button>
+          </div>
+          <p className="mt-1 text-[11px] text-t-secondary">
+            Enter <span className="font-mono">http://&lt;cam-ip&gt;:8080/stream</span>
+            (the CAM's IP prints on its serial console). Leave blank for
+            detection-only mode — no video is streamed.
           </p>
           <label className="mt-3 flex items-center gap-2 text-xs text-t-secondary">
             <input
@@ -169,24 +245,33 @@ export function SettingsPage() {
             Show satellite map (Overview)
           </label>
         </Panel>
+      </div>
 
-        <Panel title="Manual controls" subtitle="Defaults for Navigation buttons">
+      {/* ========================================================================
+       *  COLUMN 2 — MANUAL CONTROLS & DATA
+       * ======================================================================== */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        {/* Manual controls */}
+        <Panel title="Manual controls" subtitle="Defaults for Drive page buttons">
           <label className="block text-[11px] font-medium uppercase tracking-wider text-t-secondary">
-            Throttle:{" "}
-            <span className="font-mono text-t-primary">{settings.manualPwm}/255</span>
+            Throttle PWM{" "}
+            <span className="font-mono text-t-primary">{manualPwm}/255</span>
           </label>
           <input
             type="range"
             min={40}
             max={255}
-            value={settings.manualPwm}
-            onChange={(e) => update({ manualPwm: Number(e.target.value) })}
+            value={manualPwm}
+            onChange={(e) => {
+              setManualPwm(Number(e.target.value));
+              setDirtyManual(true);
+            }}
             className="mt-1 w-full accent-accent"
           />
           <label className="mt-3 block text-[11px] font-medium uppercase tracking-wider text-t-secondary">
-            Duration:{" "}
+            Duration{" "}
             <span className="font-mono text-t-primary">
-              {settings.commandDurationMs === 0 ? "latched" : `${settings.commandDurationMs} ms`}
+              {commandDurationMs === 0 ? "latched" : `${commandDurationMs} ms`}
             </span>
           </label>
           <input
@@ -194,16 +279,30 @@ export function SettingsPage() {
             min={0}
             max={4000}
             step={100}
-            value={settings.commandDurationMs}
-            onChange={(e) => update({ commandDurationMs: Number(e.target.value) })}
+            value={commandDurationMs}
+            onChange={(e) => {
+              setCommandDurationMs(Number(e.target.value));
+              setDirtyManual(true);
+            }}
             className="mt-1 w-full accent-accent"
           />
           <div className="mt-2 flex items-center gap-2 text-[11px] text-t-secondary">
             <Sliders className="h-3.5 w-3.5" aria-hidden />
-            0 ms = latched until STOP (still auto-expires via safety timeout)
+            0 ms = latched until STOP (auto-expires via safety timeout)
+          </div>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              className="btn-primary text-xs"
+              disabled={!dirtyManual}
+              onClick={saveManual}
+            >
+              <Save className="h-3.5 w-3.5" /> Save
+            </button>
           </div>
         </Panel>
 
+        {/* Data & CSV */}
         <Panel title="Data & reset">
           <label className="flex items-center justify-between rounded-lg border border-t-border bg-elevated px-3 py-2 text-xs">
             <span className="text-t-primary">CSV telemetry logging</span>
@@ -216,8 +315,8 @@ export function SettingsPage() {
           </label>
           <p className="mt-1 text-[11px] text-t-secondary">
             {csv.enabled
-              ? `${csv.rowCount} rows buffered — manage on the Diagnostics page.`
-              : "Enable to record every sample with full timestamps."}
+              ? `${csv.rowCount} rows buffered (capped 20000) — manage on Diagnostics.`
+              : "Off — enable to record every sample with full timestamps."}
           </p>
 
           <div className="mt-3 flex items-center justify-between rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-xs">
@@ -231,6 +330,12 @@ export function SettingsPage() {
               onConfirm={() => {
                 reset();
                 setWsUrl(DEFAULT_SETTINGS.wsUrl);
+                setDirtyWs(false);
+                setCamUrl("");
+                setDirtyCam(false);
+                setManualPwm(DEFAULT_SETTINGS.manualPwm);
+                setCommandDurationMs(DEFAULT_SETTINGS.commandDurationMs);
+                setDirtyManual(false);
                 show("Settings reset to defaults", "info");
               }}
               className="btn-warning text-xs"
@@ -245,7 +350,11 @@ export function SettingsPage() {
         </Panel>
       </div>
 
+      {/* ========================================================================
+       *  COLUMN 3 — SIMULATION & HELP
+       * ======================================================================== */}
       <div className="grid gap-4 lg:grid-cols-2">
+        {/* Simulation */}
         <Panel
           title="Simulation"
           subtitle="Demo telemetry — replaces live data until stopped"
@@ -298,67 +407,71 @@ export function SettingsPage() {
           </div>
         </Panel>
 
+        {/* Help & troubleshooting */}
         <Panel
-          title="Getting started"
-          subtitle="From unboxing to driving in four steps"
+          title="Help & troubleshooting"
+          subtitle="Common issues and first steps"
           actions={<HelpCircle className="h-4 w-4 text-secondary" aria-hidden />}
         >
-          <ol className="space-y-2 text-xs leading-relaxed text-t-secondary">
-            <li>
-              <b className="text-t-primary">1. Power both boards.</b> Main
-              ESP32 (COM8) and ESP32-CAM (COM4) need their own 5 V supply.
-            </li>
-            <li>
-              <b className="text-t-primary">2. Join the boat Wi-Fi.</b>{" "}
-              <span className="font-mono text-t-primary">RiverClean-Boat</span>{" "}
-              (password <span className="font-mono">riverclean2026</span>) — no
-              internet while connected.
-            </li>
-            <li>
-              <b className="text-t-primary">3. Open this dashboard.</b>{" "}
-              Overview shows <b className="text-accent">LINK ONLINE</b> when
-              telemetry flows. Camera page shows live video.
-            </li>
-            <li>
-              <b className="text-t-primary">4. Drive.</b> Use the Drive page —
-              the red <b className="text-critical">E-STOP</b> is always one press
-              away; autonomy engages with ENGAGE AUTONOMY.
-            </li>
-          </ol>
-        </Panel>
-
-        <Panel title="Troubleshooting" subtitle="The five issues you are most likely to hit">
-          <ul className="space-y-2 text-xs leading-relaxed text-t-secondary">
-            <li>
-              <b className="text-t-primary">LINK OFFLINE.</b> Rejoin{" "}
-              <span className="font-mono">RiverClean-Boat</span>, check both
-              boards are powered, then press Reconnect above.
-            </li>
-            <li>
-              <b className="text-t-primary">No detections.</b> Point the CAM at
-              waste against the water background — the on-device detector needs
-              visible contrast (blob at least ~0.7% of frame). Check{" "}
-              <b className="text-t-primary">CAM LINK OK</b> on the AI Camera
-              page first.
-            </li>
-            <li>
-              <b className="text-t-primary">CAM LINK LOST / fault 1.</b> The
-              ESP32-CAM is unplugged or off — reconnect it; the main board
-              auto-recovers within 2 s.
-            </li>
-            <li>
-              <b className="text-t-primary">Motors do nothing.</b> Clear any
-              E-STOP latch on the Drive page, remove the ENA/ENB jumpers on the
-              L298N board, and verify the motor supply.
-            </li>
-            <li>
-              <b className="text-t-primary">Still stuck.</b> Full matrix in{" "}
-              <span className="font-mono">docs/TROUBLESHOOTING.md</span>.
-            </li>
-          </ul>
+          <div className="space-y-2 text-xs leading-relaxed text-t-secondary">
+            <div className="flex gap-2">
+              <b className="text-t-primary">Getting started:</b>
+              <ol className="list-decimal list-inside space-y-1 text-[10px] text-t-secondary mt-0.5">
+                <li>
+                  Power both boards — main ESP32 and ESP32-CAM need their own
+                  5 V supply.
+                </li>
+                <li>
+                  Join Wi-Fi <span className="font-mono">RiverClean-Boat</span>
+                  (password <span className="font-mono">riverclean2026</span>).
+                </li>
+                <li>
+                  Open the dashboard — Overview shows{" "}
+                  <b className="text-accent">LINK ONLINE</b> when telemetry
+                  flows.
+                </li>
+                <li>
+                  Use the Drive page — E-STOP is one press away.
+                </li>
+              </ol>
+            </div>
+            <div className="mt-3 space-y-1">
+              <b className="text-t-primary">Common issues:</b>
+              <ul className="list-disc list-inside space-y-1 text-[10px] text-t-secondary mt-0.5">
+                <li>
+                  <b className="text-t-primary">LINK OFFLINE:</b> rejoin
+                  <span className="font-mono">RiverClean-Boat</span>, check both
+                  boards are powered, then press Reconnect above.
+                </li>
+                <li>
+                  <b className="text-t-primary">No detections:</b> point the CAM
+                  at waste against water — the detector needs visible contrast.
+                  Check <b className="text-t-primary">CAM LINK OK</b> on the AI
+                  Camera page first.
+                </li>
+                <li>
+                  <b className="text-t-primary">CAM LINK LOST (fault 1):</b> the
+                  ESP32-CAM is unplugged or off — the main board auto-recovers
+                  within 2 s.
+                </li>
+                <li>
+                  <b className="text-t-primary">Motors do nothing:</b> clear any
+                  E-STOP latch on the Drive page, remove the ENA/ENB jumpers on
+                  the L298N board, and verify the motor supply.
+                </li>
+                <li>
+                  <b className="text-t-primary">Full matrix:</b>{" "}
+                  <span className="font-mono">docs/TROUBLESHOOTING.md</span>.
+                </li>
+              </ul>
+            </div>
+          </div>
         </Panel>
       </div>
 
+      {/* ========================================================================
+       *  REFERENCE — endpoint defaults (full width)
+       * ======================================================================== */}
       <Panel title="Endpoint defaults" subtitle="Reference for restoring connectivity">
         <div className="grid gap-2 font-mono text-xs text-t-secondary sm:grid-cols-2 lg:grid-cols-4">
           <div className="panel-elevated p-2">

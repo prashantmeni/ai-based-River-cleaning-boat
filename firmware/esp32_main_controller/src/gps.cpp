@@ -1,7 +1,7 @@
 #include "gps.h"
 
 GPS::GPS() : _port(nullptr), _valid(false), _latitude(0), _longitude(0),
-             _satellites(0), _fix_time_ms(0), _line_len(0) {
+             _satellites(0), _fix_time_ms(0), _last_data_ms(0), _line_len(0) {
     _last_error[0] = '\0';
 }
 
@@ -22,8 +22,11 @@ double GPS::conv_to_deg(const char *val, char hem) {
 }
 
 void GPS::update() {
+    uint32_t now = millis();
+    bool got_data = false;
     while (_port && _port->available()) {
         char c = (char)_port->read();
+        got_data = true;
         if (c == '\n' || c == '\r') {
             if (_line_len > 0) {
                 _line[_line_len] = '\0';
@@ -36,6 +39,13 @@ void GPS::update() {
         } else if (_line_len < sizeof(_line) - 1) {
             _line[_line_len++] = c;
         }
+    }
+    if (got_data) _last_data_ms = now;
+
+    /* If no NMEA data has arrived for 5 s, mark fix as lost. */
+    if (data_stale()) {
+        _valid = false;
+        _fix_time_ms = 0;
     }
 }
 

@@ -145,7 +145,7 @@ class MonitorScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // Water Quality & Sensors Card (TDS Only - Ultrasonics removed)
+              // Water Quality & Sensors Card (TDS + ultrasonic bin level)
               _modernCard(
                 context,
                 title: 'WATER QUALITY (TDS)',
@@ -153,56 +153,39 @@ class MonitorScreen extends StatelessWidget {
                   children: [
                     Row(
                       children: [
+                        // TDS Gauge
                         Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('TDS WATER PURITY', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                                const SizedBox(height: 4),
-                                Text(
-                                  t.tdsPpm >= 0 ? '${t.tdsPpm} ppm' : 'Invalid',
-                                  style: TextStyle(
-                                    fontSize: 24,
-                                    fontWeight: FontWeight.bold,
-                                    color: t.tdsPpm >= 0 && t.tdsPpm < 500 ? Colors.cyanAccent : Colors.amber,
-                                  ),
-                                ),
-                                Text('Raw: ${t.tdsMv} mV', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                              ],
-                            ),
+                          child: _gaugeWidget(
+                            context: context,
+                            title: 'TDS PURITY',
+                            value: t.tdsPpm >= 0 ? t.tdsPpm.toDouble() : 0.0,
+                            unit: 'ppm',
+                            min: 0,
+                            max: 500,
+                            valueColor: t.tdsPpm >= 0 && t.tdsPpm < 500
+                                ? Colors.cyanAccent
+                                : Colors.amber,
+                            subtitle: t.tdsPpm >= 0
+                                ? '${t.tdsPpm} ppm · Raw: ${t.tdsMv} mV'
+                                : 'Invalid · Raw: ${t.tdsMv} mV',
                           ),
                         ),
                         const SizedBox(width: 10),
+                        // Faults Gauge
                         Expanded(
-                          child: Container(
-                            padding: const EdgeInsets.all(12),
-                            decoration: BoxDecoration(
-                              color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                const Text('ACTIVE FAULTS', style: TextStyle(fontSize: 10, color: Colors.grey)),
-                                const SizedBox(height: 4),
-                                Text(
-                                  t.activeFaults.isEmpty ? 'None (Clear)' : t.activeFaults.join(', '),
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.bold,
-                                    color: t.activeFaults.isEmpty ? Colors.greenAccent : Colors.redAccent,
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                Text('Flags: ${t.faultFlags}', style: const TextStyle(fontSize: 10, color: Colors.grey)),
-                              ],
-                            ),
+                          child: _gaugeWidget(
+                            context: context,
+                            title: 'ACTIVE FAULTS',
+                            value: t.activeFaults.isEmpty ? 0 : 1,
+                            unit: 'faults',
+                            min: 0,
+                            max: 1,
+                            valueColor: t.activeFaults.isEmpty
+                                ? Colors.greenAccent
+                                : Colors.redAccent,
+                            subtitle: t.activeFaults.isEmpty
+                                ? 'None (Clear)'
+                                : t.activeFaults.join(', '),
                           ),
                         ),
                       ],
@@ -219,6 +202,7 @@ class MonitorScreen extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
+                    // Bin status top row
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
@@ -227,12 +211,19 @@ class MonitorScreen extends StatelessWidget {
                             Container(
                               padding: const EdgeInsets.all(8),
                               decoration: BoxDecoration(
-                                color: t.binFull ? Colors.redAccent.withValues(alpha: 0.2) : Colors.greenAccent.withValues(alpha: 0.2),
+                                color: t.binFull
+                                    ? Colors.redAccent.withValues(alpha: 0.2)
+                                    : Colors.greenAccent.withValues(alpha: 0.2),
                                 borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: t.binFull ? Colors.redAccent : Colors.greenAccent),
+                                border: Border.all(
+                                    color: t.binFull
+                                        ? Colors.redAccent
+                                        : Colors.greenAccent),
                               ),
                               child: Icon(
-                                t.binFull ? Icons.warning_rounded : Icons.delete_outline,
+                                t.binFull
+                                    ? Icons.warning_rounded
+                                    : Icons.delete_outline,
                                 color: t.binFull ? Colors.redAccent : Colors.greenAccent,
                                 size: 24,
                               ),
@@ -242,15 +233,21 @@ class MonitorScreen extends StatelessWidget {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  t.binFull ? 'BIN FULL — BUZZER ACTIVE' : 'BIN CAPACITY NORMAL',
+                                  t.binFull
+                                      ? 'BIN FULL — BUZZER ACTIVE'
+                                      : 'BIN CAPACITY NORMAL',
                                   style: TextStyle(
                                     fontSize: 13,
                                     fontWeight: FontWeight.bold,
-                                    color: t.binFull ? Colors.redAccent : Colors.greenAccent,
+                                    color: t.binFull
+                                        ? Colors.redAccent
+                                        : Colors.greenAccent,
                                   ),
                                 ),
                                 Text(
-                                  t.binDistanceCm > 0 ? 'Debris distance: ${t.binDistanceCm.toStringAsFixed(1)} cm' : 'Bin sensor idle',
+                                  t.binDistanceCm > 0
+                                      ? 'Debris distance: ${t.binDistanceCm.toStringAsFixed(1)} cm'
+                                      : 'Bin sensor idle',
                                   style: const TextStyle(fontSize: 11, color: Colors.grey),
                                 ),
                               ],
@@ -262,41 +259,23 @@ class MonitorScreen extends StatelessWidget {
                     ),
                     const SizedBox(height: 12),
                     // Bin level gauge
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text('Fill Level', style: TextStyle(fontSize: 11, color: Colors.grey)),
-                              const SizedBox(height: 6),
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(6),
-                                child: LinearProgressIndicator(
-                                  value: t.binDistanceCm > 0 ? (1.0 - (t.binDistanceCm / 30.0)).clamp(0.0, 1.0) : 0.0,
-                                  minHeight: 12,
-                                  backgroundColor: scheme.surfaceContainerHighest,
-                                  color: t.binFull ? Colors.redAccent : Colors.cyanAccent,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        Container(
-                          width: 60,
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          decoration: BoxDecoration(
-                            color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          child: Text(
-                            t.binDistanceCm > 0 ? '${t.binDistanceCm.toStringAsFixed(1)} cm' : '— cm',
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, fontFamily: 'monospace'),
-                          ),
-                        ),
-                      ],
+                    _gaugeWidget(
+                      context: context,
+                      title: 'BIN FILL LEVEL',
+                      value: t.binDistanceCm > 0
+                          ? ((1.0 - (t.binDistanceCm / 30.0)) * 100.0).clamp(0.0, 100.0)
+                          : 0.0,
+                      unit: '% full',
+                      min: 0,
+                      max: 100,
+                      valueColor: t.binFull
+                          ? Colors.redAccent
+                          : Colors.cyanAccent,
+                      subtitle: t.binDistanceCm > 0
+                          ? '${t.binDistanceCm.toStringAsFixed(1)} cm debris distance'
+                          : 'Bin sensor idle',
                     ),
+                    const SizedBox(height: 16),
                   ],
                 ),
               ),
@@ -484,7 +463,7 @@ class MonitorScreen extends StatelessWidget {
       LinkStatus.online when svc.freshness == Freshness.live => Colors.green,
       LinkStatus.online => Colors.orange,
       LinkStatus.connecting => Colors.blue,
-      LinkStatus.offline => Colors.orange,
+      LinkStatus.offline => Colors.grey,
       LinkStatus.error => Colors.red,
       LinkStatus.idle => Colors.grey,
     };
@@ -504,11 +483,11 @@ class MonitorScreen extends StatelessWidget {
       };
     }
     return switch (svc.status) {
+      LinkStatus.online => '',
       LinkStatus.idle => 'DISCONNECTED',
       LinkStatus.connecting => 'CONNECTING…',
       LinkStatus.offline => 'RECONNECTING…',
       LinkStatus.error => 'CONNECTION ERROR',
-      LinkStatus.online => '',
     };
   }
 
@@ -517,9 +496,87 @@ class MonitorScreen extends StatelessWidget {
       LinkStatus.online when svc.freshness == Freshness.live => Colors.green,
       LinkStatus.online => Colors.orange,
       LinkStatus.connecting => Colors.blue,
+      LinkStatus.offline => Colors.grey,
       LinkStatus.error => scheme.error,
-      _ => Colors.orange,
+      LinkStatus.idle => Colors.grey,
     };
+  }
+
+  /* ---------- Gauge widget for TDS, bin level, faults ---------- */
+  Widget _gaugeWidget({
+    required BuildContext context,
+    required String title,
+    required double value,
+    required String unit,
+    required double min,
+    required double max,
+    required Color valueColor,
+    required String subtitle,
+  }) {
+    final scheme = Theme.of(context).colorScheme;
+    final pct = ((value - min) / (max - min)).clamp(0.0, 1.0);
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.4),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: scheme.outlineVariant.withValues(alpha: 0.3)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(fontSize: 10, color: Colors.grey, letterSpacing: 0.5),
+          ),
+          const SizedBox(height: 10),
+          Stack(
+            alignment: Alignment.center,
+            children: [
+              SizedBox(
+                width: 92,
+                height: 92,
+                child: CircularProgressIndicator(
+                  value: pct,
+                  strokeWidth: 7,
+                  backgroundColor: scheme.surfaceContainerHighest,
+                  valueColor: AlwaysStoppedAnimation<Color>(valueColor),
+                ),
+              ),
+              Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    value >= min && value <= max
+                        ? value.toInt().toString()
+                        : '--',
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.bold,
+                      fontFamily: 'monospace',
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    unit,
+                    style: const TextStyle(fontSize: 10, color: Colors.grey),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ),
+    );
   }
 }
 

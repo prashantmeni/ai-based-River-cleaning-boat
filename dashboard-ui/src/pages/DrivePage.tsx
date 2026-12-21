@@ -86,27 +86,37 @@ export function DrivePage() {
   const { settings, update } = useSettings();
   const { show } = useToast();
   const runCmd = useManualCommand();
-  const [heading, setHeading] = useState<"left" | "right" | null>(null);
+  const [activeDrive, setActiveDrive] = useState<"fwd" | "left" | "right" | null>(null);
 
   const state: NavState = t?.state ?? "UNKNOWN";
   const autonomous = t?.autonomous ?? false;
   const estop = t?.estop ?? false;
-  const latched = estop || state === "EMERGENCY_STOP" || state === "FAULT";
+  const latched = estop || state === "EMERGENCY_STOP";
   const canDrive = !latched && !autonomous;
 
   const drive = async (dir: "fwd" | "left" | "right") => {
     if (!canDrive) return;
+    if (activeDrive === dir) {
+      /* Same drive already active — stop it instead of re-sending. */
+      await stop();
+      return;
+    }
     const cmd =
       dir === "fwd" ? DIAG_CMD.FORWARD : dir === "left" ? DIAG_CMD.TURN_LEFT : DIAG_CMD.TURN_RIGHT;
-    setHeading(dir === "right" ? "right" : dir === "left" ? "left" : null);
-    await runCmd(
+    setActiveDrive(dir);
+    const r = await runCmd(
       dir === "fwd" ? "Forward" : dir === "left" ? "Turn left" : "Turn right",
       { cmd, value: settings.manualPwm, durationMs: settings.commandDurationMs },
     );
-    setHeading(null);
+    if (!r) {
+      setActiveDrive(null);
+    }
   };
 
-  const stop = () => void runCmd("Stop", { cmd: DIAG_CMD.STOP, value: 0 });
+  const stop = async () => {
+    setActiveDrive(null);
+    await runCmd("Stop", { cmd: DIAG_CMD.STOP, value: 0 });
+  };
 
   const runConveyor = async (on: boolean) => {
     if (latched) return;
@@ -197,7 +207,7 @@ export function DrivePage() {
               onClick={() => void drive("fwd")}
               title="Drive both motors forward"
             >
-              <ArrowBigUp className={`h-5 w-5 ${heading === null ? "" : "opacity-60"}`} />
+              <ArrowBigUp className={`h-5 w-5 ${activeDrive === null ? "" : "opacity-60"}`} />
               Forward {settings.manualPwm}
             </button>
             <div className="grid grid-cols-2 gap-3">
@@ -207,7 +217,7 @@ export function DrivePage() {
                 disabled={!canDrive}
                 onClick={() => void drive("left")}
               >
-                <ArrowLeft className={`h-5 w-5 ${heading === "left" ? "text-secondary" : ""}`} />
+                <ArrowLeft className={`h-5 w-5 ${activeDrive === "left" ? "text-secondary" : ""}`} />
                 Turn left
               </button>
               <button
@@ -216,7 +226,7 @@ export function DrivePage() {
                 disabled={!canDrive}
                 onClick={() => void drive("right")}
               >
-                <ArrowRight className={`h-5 w-5 ${heading === "right" ? "text-secondary" : ""}`} />
+                <ArrowRight className={`h-5 w-5 ${activeDrive === "right" ? "text-secondary" : ""}`} />
                 Turn right
               </button>
             </div>

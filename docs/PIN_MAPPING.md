@@ -47,23 +47,20 @@ driven externally at boot in a way that forces an unwanted boot mode.
 | Link to ESP32-CAM | — | **ESP-NOW wireless, channel 1 — no signal wires** |
 | USB serial (UART0) | GPIO1/GPIO3 | JSON telemetry out + `CMD:` commands in |
 | Motor driver ENA (left PWM) | GPIO25 | PWM, 0..255 — **remove ENA jumper cap** |
-| Motor driver IN1 (left dir A) | GPIO26 | L298N direction input |
-| Motor driver IN2 (left dir B) | GPIO16 | L298N direction input (moved off strapping pin GPIO12 — `MOTOR_LEFT_IN2_GPIO`; **TODO (verify)** which pin is physically wired) |
+| Motor driver IN1 (left dir A) | GPIO17 | L298N direction input (`MOTOR_LEFT_IN1_GPIO`) |
+| Motor driver IN2 (left dir B) | GPIO16 | L298N direction input (moved off strapping pin GPIO12 — `MOTOR_LEFT_IN2_GPIO`) |
 | Motor driver ENB (right PWM) | GPIO27 | PWM — **remove ENB jumper cap** |
 | Motor driver IN3 (right dir A) | GPIO14 | L298N direction input |
 | Motor driver IN4 (right dir B) | GPIO19 | L298N direction input |
 | Ultrasonic LEFT trig | GPIO32 | 3.3 V trigger |
 | Ultrasonic LEFT echo | GPIO33 | via level divider (5 V -> 3.3 V) |
-| Ultrasonic RIGHT trig | GPIO13 | shared with GPS TX (GPS is RX-only) |
-| Ultrasonic RIGHT echo | GPIO15 | via level divider (5 V -> 3.3 V) |
-| Conveyor motor EN (PWM) | GPIO23 | **remove EN jumper cap** on 2nd HW-095 |
-| Conveyor motor IN1 | GPIO22 | fixed HIGH (one direction) |
-| Conveyor motor IN2 | GPIO21 | fixed LOW |
+| Ultrasonic RIGHT trig | — | NOT USED (bin status uses left sensor only; GPIO13 freed for GPS TX) |
+| Ultrasonic RIGHT echo | GPIO15 | via level divider (5 V -> 3.3 V) — available if needed later |
 | GPS UART RX | GPIO4 | <- GPS TX (NMEA @9600) |
-| GPS UART TX | GPIO13 | not wired; pin re-claimed by ultrasonic RIGHT trig |
+| GPS UART TX | GPIO13 | not wired; GPIO13 freed from ultrasonic sharing |
 | TDS meter (SEN0244 OUT) | GPIO34 | ADC1_CH6, input-only; 0–2.3 V direct — **never >3.6 V** (5 V sensors need a divider) |
 | Buzzer | GPIO5 | 3.3 V driven or via transistor |
-| Status LED red | GPIO17 | Solid = boat not ready (fault / no GPS fix / CAM link down) |
+| Status LED red | GPIO26 | Solid = boat not ready (fault / no GPS fix / CAM link down) (moved off GPIO17 which is shared with MOTOR_LEFT_IN1) |
 | Status LED green | GPIO18 | Solid = boat ready (was listed as optional E-STOP input — re-purposed; **TODO (verify)** LED wiring) |
 | Status LED blue | GPIO2 | Blinking = connecting to internet, solid = connected (strapping pin; LED load is safe) |
 | Emergency-stop input | — | Not implemented; GPIO18 went to the green status LED. Re-add on a free pin if wanted. |
@@ -90,8 +87,8 @@ this design, so no GPS TX wire exists.
 | 5V | Logic supply (see note) |
 | GND | Common with ESP32 and battery |
 | ENA | ESP32 GPIO25 (PWM) — **jumper cap removed** |
-| IN1 | ESP32 GPIO26 |
-| IN2 | ESP32 GPIO12 |
+| IN1 | ESP32 GPIO17 (PWM direction A) — **jumper cap removed** |
+| IN2 | ESP32 GPIO16 (PWM direction B) |
 | ENB | ESP32 GPIO27 (PWM) — **jumper cap removed** |
 | IN3 | ESP32 GPIO14 |
 | IN4 | ESP32 GPIO19 |

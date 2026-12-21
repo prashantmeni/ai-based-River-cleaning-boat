@@ -27,6 +27,8 @@ void Conveyor::set_pwm(uint8_t pwm) {
 void Conveyor::start_collection() {
     if (_state == CONVEYOR_FAULT) return;
     _state = CONVEYOR_RUNNING;
+    _start_ms = millis();   /* record start time for auto-stop timeout */
+    _collection_count++;   /* count each collection cycle started */
     set_pwm(CONVEYOR_SPEED_PWM);
 }
 
@@ -42,6 +44,7 @@ void Conveyor::update() {
             set_pwm(CONVEYOR_SPEED_PWM);
             break;
         case CONVEYOR_OFF:
+        case CONVEYOR_STOPPING:
         case CONVEYOR_FAULT:
             set_pwm(0);
             break;

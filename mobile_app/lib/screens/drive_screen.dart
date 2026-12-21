@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/widgets.dart';
 
 import '../services/app_settings.dart';
 import '../services/connection_service.dart';
@@ -17,6 +18,47 @@ class _DriveScreenState extends State<DriveScreen> {
   bool _turnLeftOn = false;
   bool _turnRightOn = false;
   bool _conveyorOn = false;
+  bool _wasCanDrive = false; // previous frame's canDrive, to detect changes
+
+  @override
+  void initState() {
+    super.initState();
+    _wasCanDrive = false;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncToggleStatesWithConnection();
+  }
+
+  /* When E-STOP is latched, autonomy is engaged, or the link drops,
+   * the firmware stops the motors. Reset our local toggle states so the
+   * UI buttons don't show "active" while the boat is actually stopped. */
+  void _syncToggleStatesWithConnection() {
+    final svc = ConnectionService.instance;
+    final t = svc.last;
+    final latched = t?.safetyLatched ?? false;
+    final auto = t?.autonomous ?? false;
+    final connected = svc.status == LinkStatus.online;
+    final canDrive = connected && !latched && !auto;
+
+    if (_wasCanDrive && !canDrive) {
+      // Became not-driveable: reset toggles after this frame builds
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          setState(() {
+            _forwardOn = false;
+            _turnLeftOn = false;
+            _turnRightOn = false;
+            _conveyorOn = false;
+          });
+        }
+        _stopAll(silent: true);
+      });
+    }
+    _wasCanDrive = canDrive;
+  }
 
   @override
   void dispose() {
@@ -25,20 +67,34 @@ class _DriveScreenState extends State<DriveScreen> {
     super.dispose();
   }
 
-  void _stopAll() {
+  void _stopAll({bool silent = false}) {
     final svc = ConnectionService.instance;
     svc.sendCommand(DiagCmd.stop, value: 0);
     svc.sendCommand(DiagCmd.conveyorOff, value: 0);
-    setState(() {
-      _forwardOn = false;
-      _turnLeftOn = false;
-      _turnRightOn = false;
-      _conveyorOn = false;
-    });
+    if (!silent) {
+      setState(() {
+        _forwardOn = false;
+        _turnLeftOn = false;
+        _turnRightOn = false;
+        _conveyorOn = false;
+      });
+    }
+    if (!silent) {
+      _feedback = 'All motors stopped';
+    }
   }
 
   void _toggleForward() {
     final svc = ConnectionService.instance;
+    final t = svc.last;
+    final latched = t?.safetyLatched ?? false;
+    final auto = t?.autonomous ?? false;
+    final canDrive = !latched && !auto;
+    if (!canDrive) {
+      setState(() => _forwardOn = false);
+      _feedback = 'Cannot drive — E-STOP latched, autonomy engaged, or offline.';
+      return;
+    }
     setState(() => _forwardOn = !_forwardOn);
     if (_forwardOn) {
       svc.sendToggle(DiagCmd.forward, value: AppSettings.instance.manualPwm);
@@ -51,9 +107,18 @@ class _DriveScreenState extends State<DriveScreen> {
 
   void _toggleTurnLeft() {
     final svc = ConnectionService.instance;
+    final t = svc.last;
+    final latched = t?.safetyLatched ?? false;
+    final auto = t?.autonomous ?? false;
+    final canDrive = !latched && !auto;
+    if (!canDrive) {
+      setState(() => _turnLeftOn = false);
+      _feedback = 'Cannot drive — E-STOP latched, autonomy engaged, or offline.';
+      return;
+    }
     setState(() => _turnLeftOn = !_turnLeftOn);
+    // Stop other manual drives first
     if (_turnLeftOn) {
-      // Stop other manual drives first
       if (_turnRightOn) {
         _turnRightOn = false;
       }
@@ -67,6 +132,15 @@ class _DriveScreenState extends State<DriveScreen> {
 
   void _toggleTurnRight() {
     final svc = ConnectionService.instance;
+    final t = svc.last;
+    final latched = t?.safetyLatched ?? false;
+    final auto = t?.autonomous ?? false;
+    final canDrive = !latched && !auto;
+    if (!canDrive) {
+      setState(() => _turnRightOn = false);
+      _feedback = 'Cannot drive — E-STOP latched, autonomy engaged, or offline.';
+      return;
+    }
     setState(() => _turnRightOn = !_turnRightOn);
     if (_turnRightOn) {
       if (_turnLeftOn) {
@@ -82,6 +156,16 @@ class _DriveScreenState extends State<DriveScreen> {
 
   void _toggleConveyor() {
     final svc = ConnectionService.instance;
+    final t = svc.last;
+    final latched = t?.safetyLatched ?? false;
+    final auto = t?.autonomous ?? false;
+    final connected = svc.status == LinkStatus.online;
+    final canDrive = connected && !latched && !auto;
+    if (!canDrive) {
+      setState(() => _conveyorOn = false);
+      _feedback = 'Cannot control conveyor — E-STOP latched, autonomy engaged, or offline.';
+      return;
+    }
     setState(() => _conveyorOn = !_conveyorOn);
     if (_conveyorOn) {
       svc.sendCommand(DiagCmd.conveyorOn, value: 1);
@@ -110,6 +194,26 @@ class _DriveScreenState extends State<DriveScreen> {
     _feedback = 'FAULTS CLEARED';
   }
 
+  void _testMotorLeft() {
+    final svc = ConnectionService.instance;
+    final err = svc.testMotorLeft(pwm: AppSettings.instance.manualPwm, durationMs: 3000);
+    if (err == null) {
+      _feedback = 'LEFT MOTOR TEST (3s, PWM ${AppSettings.instance.manualPwm})';
+    } else {
+      _feedback = 'LEFT MOTOR TEST FAILED: $err';
+    }
+  }
+
+  void _testMotorRight() {
+    final svc = ConnectionService.instance;
+    final err = svc.testMotorRight(pwm: AppSettings.instance.manualPwm, durationMs: 3000);
+    if (err == null) {
+      _feedback = 'RIGHT MOTOR TEST (3s, PWM ${AppSettings.instance.manualPwm})';
+    } else {
+      _feedback = 'RIGHT MOTOR TEST FAILED: $err';
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final svc = ConnectionService.instance;
@@ -120,6 +224,9 @@ class _DriveScreenState extends State<DriveScreen> {
     final auto = t?.autonomous ?? false;
     final canDrive = !latched && !auto;
     final connected = svc.status == LinkStatus.online;
+
+    /* Keep local toggle states in sync with E-STOP / autonomy / connection. */
+    _syncToggleStatesWithConnection();
 
     return ListView(
       padding: const EdgeInsets.all(16),
@@ -299,6 +406,37 @@ class _DriveScreenState extends State<DriveScreen> {
                       onPressed: connected ? _clearFaults : null,
                       icon: const Icon(Icons.check_circle_outline),
                       label: const Text('Clear Faults'),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              // Motor diagnostic test buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.orangeAccent,
+                        side: const BorderSide(color: Colors.orangeAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: connected ? () => _testMotorLeft() : null,
+                      icon: const Icon(Icons.directions_run),
+                      label: const Text('Test LEFT Motor'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.orangeAccent,
+                        side: const BorderSide(color: Colors.orangeAccent),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                      ),
+                      onPressed: connected ? () => _testMotorRight() : null,
+                      icon: const Icon(Icons.directions_run),
+                      label: const Text('Test RIGHT Motor'),
                     ),
                   ),
                 ],

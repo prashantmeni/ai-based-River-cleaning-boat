@@ -141,3 +141,17 @@ void SerialRx::on_detection(DetectionCb cb)  { _cb_det = cb; }
 void SerialRx::on_no_detection(NoDetectionCb cb) { _cb_nd = cb; }
 void SerialRx::on_health(HealthCb cb) { _cb_health = cb; }
 void SerialRx::on_diag_command(DiagCommandCb cb) { _cb_diag = cb; }
+
+bool SerialRx::send_frame(uint8_t type, const uint8_t *payload,
+                          uint16_t payload_len) {
+    /* Follow channel drift before sending (STA may have moved radio off
+     * ESPNOW_CHANNEL — IDFGH-17728). Re-register the recv callback after
+     * resync since esp_now_deinit clears it. */
+    if (espnow_link_resync()) {
+        esp_now_register_recv_cb(espnow_recv_cb);
+    }
+    int n = protocol_serialize_frame(type, 0, payload, payload_len,
+                                     _wire, sizeof(_wire));
+    if (n < 0) return false;
+    return espnow_link_send(_wire, (size_t)n);
+}

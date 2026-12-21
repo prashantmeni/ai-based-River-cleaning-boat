@@ -46,6 +46,7 @@ export class DemoEngine {
   private elapsedTicks = 0;
   private driveTicksLeft = 0;
   private driveCmd: number = 0;
+  private driveContinuous = false;
   private manualPwm = 0;
   private obstacleInjected = false;
   private sensorFaultInjected = false;
@@ -171,7 +172,10 @@ export class DemoEngine {
         if (t.autonomous) return { ok: false, reason: "autonomous mode" };
         this.manualPwm = Math.max(0, Math.min(255, value));
         this.driveCmd = cmd;
-        this.driveTicksLeft = Math.max(1, Math.round((durationMs || 1500) / TICK_MS));
+        this.driveContinuous = durationMs === 0;
+        this.driveTicksLeft = this.driveContinuous
+          ? -1
+          : Math.max(1, Math.round((durationMs || 1500) / TICK_MS));
         return { ok: true };
       }
       case DIAG_CMD.CONVEYOR_ON: {
@@ -206,6 +210,7 @@ export class DemoEngine {
     this.t.left_dir = 0;
     this.t.right_dir = 0;
     this.driveTicksLeft = 0;
+    this.driveContinuous = false;
   }
 
   private setPhase(name: NavState, ticks: number): void {
@@ -259,7 +264,13 @@ export class DemoEngine {
 
   private runManualDrive(): void {
     const t = this.t;
-    if (this.driveTicksLeft > 0) {
+    if (this.driveContinuous) {
+      /* Continuous drive — runs until explicit STOP. */
+      t.left_pwm = this.manualPwm;
+      t.right_pwm = this.manualPwm;
+      t.left_dir = this.driveCmd === DIAG_CMD.TURN_LEFT ? -1 : 1;
+      t.right_dir = this.driveCmd === DIAG_CMD.TURN_RIGHT ? -1 : 1;
+    } else if (this.driveTicksLeft > 0) {
       this.driveTicksLeft -= 1;
       t.left_pwm = this.manualPwm;
       t.right_pwm = this.manualPwm;

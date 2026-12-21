@@ -5,15 +5,19 @@
 #include "safety.h"
 #include "serial_rx.h"
 #include "protocol.h"
+#include "gps.h"
 
 Navigation::Navigation()
     : _motors(nullptr), _obs(nullptr), _conv(nullptr), _safety(nullptr),
-      _rx(nullptr), _state(NAV_BOOT), _autonomous(false),
+      _rx(nullptr), _gps(nullptr),
+      _state(NAV_BOOT), _autonomous(false),
       _state_enter_ms(0), _last_detection_ms(0), _consec_detections(0),
       _have_detection(false), _manual_end_ms(0),
       _manual_left_dir(0), _manual_left_pwm(0),
       _manual_right_dir(0), _manual_right_pwm(0),
-      _counted_class(0), _last_count_ms(0), _manual_active(false) {
+      _manual_active(false),
+      _counted_class(0), _last_count_ms(0), _conv_collection_started_ms(0),
+      _bin_distance_before_collect(-1.0f) {
     memset(&_last_detection, 0, sizeof(_last_detection));
     memset(_waste_counts, 0, sizeof(_waste_counts));
 }
@@ -21,8 +25,10 @@ Navigation::Navigation()
 Navigation::~Navigation() {}
 
 void Navigation::attach(MotorDriver *motors, ObstacleSensors *obs,
-                        Conveyor *conv, Safety *safety, SerialRx *rx) {
+                        Conveyor *conv, Safety *safety, SerialRx *rx,
+                        GPS *gps) {
     _motors = motors; _obs = obs; _conv = conv; _safety = safety; _rx = rx;
+    _gps = gps;
 }
 
 const char *Navigation::state_name() const {
@@ -89,7 +95,14 @@ void Navigation::set_autonomous(bool on) {
     _autonomous = on;
     _manual_active = false;
     _manual_end_ms = 0;
-    if (!on && _motors) _motors->stop();
+    if (!on) {
+        /* Clear detection state so stale detections don't immediately
+         * retrigger autonomy when re-enabled. */
+        _have_detection = false;
+        _consec_detections = 0;
+        memset(&_last_detection, 0, sizeof(_last_detection));
+        if (_motors) _motors->stop();
+    }
 }
 
 void Navigation::on_detection(const ai_detection_payload_t *det) {
@@ -120,7 +133,7 @@ void Navigation::on_detection(const ai_detection_payload_t *det) {
             }
         }
     } else {
-        _consec_detections = 0;
+        _consec_detections = 0;   /* low confidence: reset consecutive count */
     }
 }
 
@@ -171,11 +184,33 @@ void Navigation::on_diag_command(uint8_t cmd, uint8_t value, uint16_t duration_m
             if (_conv) _conv->stop();
             break;
         case DIAG_CMD_AUTONOMOUS_ON:
+            /* Reject autonomy if E-STOP is latched; safety faults preempt
+             * motors anyway, but prevent the confusing "autonomous" state
+             * while the boat is held in emergency stop. */
+            if (_safety && _safety->in_emergency()) {
+                break;
+            }
             set_autonomous(true);
             break;
         case DIAG_CMD_AUTONOMOUS_OFF:
             set_autonomous(false);
-            if (_motors) _motors->stop();
+            break;
+        case DIAG_CMD_MOTOR_LEFT:
+            /* Test left motor only: dir=forward, pwm=value, right=off.
+             * Bounded by duration_ms; continuous if 0. */
+            _manual_active = true;
+            _manual_end_ms = (duration_ms > 0) ? (millis() + duration_ms) : 0;
+            _manual_left_dir = 1; _manual_left_pwm = value;
+            _manual_right_dir = 0; _manual_right_pwm = 0;
+            _autonomous = false;
+            break;
+        case DIAG_CMD_MOTOR_RIGHT:
+            /* Test right motor only: left=off, dir=forward, pwm=value. */
+            _manual_active = true;
+            _manual_end_ms = (duration_ms > 0) ? (millis() + duration_ms) : 0;
+            _manual_left_dir = 0; _manual_left_pwm = 0;
+            _manual_right_dir = 1; _manual_right_pwm = value;
+            _autonomous = false;
             break;
         default:
             break;
@@ -195,28 +230,12 @@ void Navigation::update() {
         _autonomous = false;
     }
 
-    /* Obstacle assessment: allow single-sensor or no-sensor operation.
-     * If one sensor works, use it for obstacle avoidance. If both sensors
-     * are removed/invalid (boat running with bin sensor only on GPIO 32/33),
-     * allow autonomous movement without obstacle avoidance — the bin sensor
-     * on left GPIO still works for bin level detection. */
-    bool obstacle_stop = false;
+    /* Ultrasonic sensors are used ONLY for bin status (left sensor on GPIO 32/33),
+     * NOT for obstacle avoidance or movement blocking. Read them to keep
+     * bin_distance_cm fresh for telemetry, but never let them stop the boat. */
     if (_obs) {
         _obs->read();
-        bool left_valid = _obs->left_valid();
-        bool right_valid = _obs->right_valid();
-        if (left_valid || right_valid) {
-            /* At least one sensor works: use valid one(s) for avoidance. */
-            if (_safety) _safety->set_sensors_bad(false);
-            if (left_valid && _obs->left_obstacle()) obstacle_stop = true;
-            if (right_valid && _obs->right_obstacle()) obstacle_stop = true;
-        } else {
-            /* Both ultrasonic sensors removed/disabled: allow movement.
-             * Bin level sensor (if on left GPIO 32/33) still reports
-             * bin_distance_cm independently via telemetry. */
-            obstacle_stop = false;
-            if (_safety) _safety->set_sensors_bad(false);
-        }
+        if (_safety) _safety->set_sensors_bad(false);
     }
 
     /* Comms-loss becomes a latched fault bit so the fatal preemption below
@@ -225,12 +244,20 @@ void Navigation::update() {
      * when frames resume. */
     if (_rx && _safety) _safety->set_comms_lost(!_rx->comms_alive());
 
+    /* GPS no-fix fault (advisory only — does not stop motors).
+     * Set when no valid fix for GPS_NO_FIX_FAULT_MS; cleared when fix returns. */
+    if (_gps && _safety) {
+        bool gps_no_fix = !_gps->has_fix() &&
+                          (_gps->fix_age_ms() > GPS_NO_FIX_FAULT_MS);
+        _safety->set_gps_no_fix(gps_no_fix);
+    }
+
     /* Fatal faults preempt everything. Emergency stop and watchdog are
      * hard faults. COMMS_LOST is still reported in telemetry/fault_flags
      * (so the dashboard shows the link is down) but it does not latch
      * safe-stop: an operator must still be able to drive the boat back
-     * manually when the CAM link is down. FAULT_SENSOR_BAD is advisory
-     * and only blocks autonomous motion (handled via obstacle_stop). */
+     * manually when the CAM link is down. FAULT_SENSOR_BAD and
+     * FAULT_GPS_NO_FIX are advisory only. */
     bool fatal = _safety &&
         (_safety->in_emergency() ||
          (_safety->fault_flags() & FAULT_WATCHDOG) != 0);
@@ -266,6 +293,7 @@ void Navigation::update() {
             case NAV_VERIFY_COLLECT:
             case NAV_TARGET_LOST:
             case NAV_OBSTACLE_AVOID:
+                if (_conv) _conv->stop();
                 transition(NAV_IDLE);
                 break;
             default:
@@ -315,9 +343,9 @@ void Navigation::update() {
                 break;
             }
             if (!_have_detection) {
-                /* Safe search: turn toward the side with a valid sensor
-                 * so we don't drive blindly into an obstacle. */
-                if (_motors && !obstacle_stop) {
+                /* Safe search: keep turning left to scan. Ultrasonic sensors
+                 * are not used for obstacle avoidance (bin status only). */
+                if (_motors) {
                     if (_obs && _obs->left_valid()) {
                         _motors->turn_left(SEARCH_SPEED_PWM);
                     } else if (_obs && _obs->right_valid()) {
@@ -326,7 +354,7 @@ void Navigation::update() {
                         /* Both sensors removed: keep turning left to scan. */
                         _motors->turn_left(SEARCH_SPEED_PWM);
                     }
-                } else if (_motors) _motors->stop();
+                }
                 if (_conv) _conv->stop();
                 break;
             }
@@ -355,7 +383,6 @@ void Navigation::update() {
 
         case NAV_ALIGN: {
             if (!_have_detection) { transition(NAV_TARGET_LOST); break; }
-            if (obstacle_stop) { transition(NAV_OBSTACLE_AVOID); break; }
             int16_t cx = _last_detection.center_x;
             int8_t steer = 0;
             uint8_t pwm = 0;
@@ -379,30 +406,72 @@ void Navigation::update() {
 
         case NAV_APPROACH: {
             if (!_have_detection) { transition(NAV_TARGET_LOST); break; }
-            if (obstacle_stop) { transition(NAV_OBSTACLE_AVOID); break; }
-            if (_motors && !obstacle_stop) _motors->forward(APPROACH_SPEED_PWM);
+            if (_motors) _motors->forward(APPROACH_SPEED_PWM);
             /* Re-align if target drifts off centre. */
             int16_t cx = _last_detection.center_x;
             if (cx > STEERING_DEADBAND || cx < -STEERING_DEADBAND)
                 transition(NAV_ALIGN);
+            /* When centered and close enough, move to COLLECT. */
+            else if (abs(cx) <= STEERING_DEADBAND) {
+                transition(NAV_COLLECT);
+            }
             break;
         }
 
         case NAV_COLLECT: {
-            if (_conv && !_conv->running()) _conv->start_collection();
-            if (_motors && !obstacle_stop) _motors->forward(APPROACH_SPEED_PWM / 2);
-            else if (_motors) _motors->stop();
-            /* Time-based completion handled by conveyor.update(). */
-            if (_conv && _conv->state() == CONVEYOR_OFF &&
-                _conv->collection_count() > 0) {
+            if (!_have_detection) { transition(NAV_TARGET_LOST); break; }
+            /* Start conveyor when we reach the waste target. */
+            if (_conv && !_conv->running()) {
+                _conv->start_collection();
+                _conv_collection_started_ms = now;
+                /* Record bin level before collection for verification later. */
+                if (_obs && _obs->left_valid()) {
+                    _bin_distance_before_collect = _obs->left_cm();
+                } else {
+                    _bin_distance_before_collect = -1.0f;
+                }
+            }
+            /* Steer toward target using center_x while approaching. */
+            int16_t cx = _last_detection.center_x;
+            if (cx > STEERING_DEADBAND) {
+                if (_motors) _motors->turn_right(APPROACH_SPEED_PWM / 2);
+            } else if (cx < -STEERING_DEADBAND) {
+                if (_motors) _motors->turn_left(APPROACH_SPEED_PWM / 2);
+            } else {
+                if (_motors) _motors->forward(APPROACH_SPEED_PWM / 2);
+                else _motors->stop();
+            }
+            /* Transition to verify after conveyor has run long enough
+             * to scoop the waste, or if target is lost. */
+            if (_conv && now - _conv_collection_started_ms > COLLECT_MAX_MS) {
                 transition(NAV_VERIFY_COLLECT);
             }
             break;
         }
 
         case NAV_VERIFY_COLLECT:
-            if (_conv) _conv->update();
-            /* No full-basket sensor: record as attempted/timed collection. */
+            /* Stop conveyor after collection attempt. */
+            if (_conv) _conv->stop();
+            /* Verify collection: bin debris distance should decrease
+             * (debris closer to ultrasonic sensor = bin filling up). */
+            if (_obs && _obs->left_valid() &&
+                _bin_distance_before_collect > 0.0f) {
+                float now_dist = _obs->left_cm();
+                float drop = _bin_distance_before_collect - now_dist;
+                if (drop > 2.0f) {   /* debris moved >2cm closer = collected */
+                    uint8_t cls = _last_detection.class_id;
+                    if (cls >= 1 && cls <= 3) {
+                        _waste_counts[cls]++;
+                    }
+                }
+            }
+            _bin_distance_before_collect = -1.0f;
+            /* Clear detection state so the boat actually searches for new
+             * waste instead of immediately re-targeting the same collected
+             * item. The SEARCH state will turn the boat to scan. */
+            _have_detection = false;
+            _consec_detections = 0;
+            memset(&_last_detection, 0, sizeof(_last_detection));
             transition(NAV_SEARCH);
             break;
 
@@ -417,19 +486,12 @@ void Navigation::update() {
             break;
 
         case NAV_OBSTACLE_AVOID:
+            /* Ultrasonic sensors are bin-status only; this state is a safe
+             * stop-and-recover hold. Resume to SEARCH when exited. */
             if (_motors) _motors->stop();
-            if (_obs && !_obs->any_invalid() && !_obs->both_blocked()) {
-                int side = _obs->clearer_side();
-                if (_motors) {
-                    if (side == 1) _motors->turn_left(SEARCH_SPEED_PWM);
-                    else if (side == 0) _motors->turn_right(SEARCH_SPEED_PWM);
-                }
-            }
-            if (!obstacle_stop) {
-                /* Recover to previous behaviour. */
-                if (_have_detection) transition(NAV_SEARCH);
-                else transition(NAV_IDLE);
-            }
+            if (_conv) _conv->stop();
+            if (_have_detection) transition(NAV_SEARCH);
+            else transition(NAV_IDLE);
             break;
 
         case NAV_FAULT:

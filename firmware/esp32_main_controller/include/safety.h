@@ -29,12 +29,15 @@ public:
     bool in_emergency() const { return _emergency; }
 
     bool comms_ok()      const { return !(_faults & FAULT_COMMS_LOST); }
-    bool obstacle_stop() const { return !(_faults & FAULT_OBSTACLE); }
+    bool obstacle_stop() const { return (_faults & FAULT_OBSTACLE) != 0; }
     bool sensors_ok()    const { return !(_faults & FAULT_SENSOR_BAD); }
 
     void set_comms_lost(bool lost);
     void set_obstacle_stop(bool stop);
     void set_sensors_bad(bool bad);
+    void set_gps_no_fix(bool no_fix);
+
+    bool gps_no_fix() const { return (_faults & FAULT_GPS_NO_FIX) != 0; }
 
 private:
     uint8_t _faults;

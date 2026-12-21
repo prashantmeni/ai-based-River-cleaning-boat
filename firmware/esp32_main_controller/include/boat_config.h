@@ -51,7 +51,10 @@
  * failed". IN2 therefore lives on GPIO16 (free, non-strapping;
  * formerly UART2 to the CAM, now unused with ESP-NOW). */
 #define MOTOR_LEFT_ENA_GPIO        25   /* ENA: left speed (PWM) */
-#define MOTOR_LEFT_IN1_GPIO        26   /* IN1: left direction A */
+#define MOTOR_LEFT_IN1_GPIO        17   /* IN1: left direction A
+                                           (moved from GPIO26 — signal
+                                           did not reach the L298N; shares
+                                           pin with red status LED) */
 #define MOTOR_LEFT_IN2_GPIO        16   /* IN2: left direction B (was 12: strapping!) */
 #define MOTOR_RIGHT_ENB_GPIO       27   /* ENB: right speed (PWM) */
 #define MOTOR_RIGHT_IN3_GPIO       14   /* IN3: right direction A */
@@ -70,10 +73,8 @@
 /* --- Ultrasonic sensors --- */
 #define US_LEFT_TRIG_GPIO          32
 #define US_LEFT_ECHO_GPIO          33   /* via 5V->3.3V divider */
-#define US_RIGHT_TRIG_GPIO         13   /* shared with GPS_UART_TX_GPIO:
-                                           GPS is RX-only, obs.begin()
-                                           re-claims this pin as GPIO */
-#define US_RIGHT_ECHO_GPIO         15   /* via 5V->3.3V divider */
+#define US_RIGHT_TRIG_GPIO         255  /* right ultrasonic NOT used — GPIO13 freed for GPS TX (bin status uses left sensor only on GPIO32/33) */
+#define US_RIGHT_ECHO_GPIO         15   /* right echo available if needed later */
 
 #define US_TIMEOUT_US              30000   /* 30 ms echo timeout */
 #define OBSTACLE_WARN_CM           30
@@ -83,8 +84,11 @@
 
 /* --- GPS (UART1) --- */
 #define GPS_UART_RX_GPIO           4    /* <- GPS TX (NMEA @9600) */
-#define GPS_UART_TX_GPIO           13   /* not wired; shared w/ US right TRIG */
+#define GPS_UART_TX_GPIO           13   /* not wired; GPS is receive-only, pin free now that right ultrasonic is removed */
 #define GPS_BAUD                   9600
+
+/* GPS fault: if no valid fix for this long, set FAULT_GPS_NO_FIX (advisory). */
+#define GPS_NO_FIX_FAULT_MS        10000
 
 /* --- Analog TDS meter: DFRobot Gravity SEN0244 (0..2.3 V output) ---
  * SEN0244 runs on 3.3 V and its output is 3.3 V-safe: wire OUT straight to
@@ -110,7 +114,7 @@
 
 /* --- Buzzer & Status LEDs --- */
 #define BUZZER_GPIO                5
-#define STATUS_LED_RED_GPIO        17   /* Red: Boat not ready / Fault */
+#define STATUS_LED_RED_GPIO        26   /* Red: Boat not ready / Fault (moved off GPIO17 which is shared with MOTOR_LEFT_IN1) */
 #define STATUS_LED_GREEN_GPIO      18   /* Green: Boat ready / All systems nominal */
 #define STATUS_LED_BLUE_GPIO       2    /* Blue: Internet connecting (blink) / Connected (solid) */
 
@@ -126,5 +130,6 @@
 /* --- Per-class waste counting (telemetry "bottle/bag/debris_count") --- */
 #define WASTE_GAP_RECOUNT_MS       4000  /* same class after this gap = new item */
 #define WASTE_COUNT_COOLDOWN_MS    1500  /* min spacing between any two counts */
+#define COLLECT_MAX_MS             8000  /* max time in COLLECT state before verify */
 
 #endif /* BOAT_CONFIG_H */

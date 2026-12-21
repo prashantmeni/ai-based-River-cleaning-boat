@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:mqtt_client/mqtt_client.dart';
 import 'package:mqtt_client/mqtt_server_client.dart';
 import 'package:flutter_bluetooth_serial/flutter_bluetooth_serial.dart';
+import 'package:permission_handler/permission_handler.dart';
 
 import '../models/telemetry.dart';
 import 'app_settings.dart';
@@ -27,6 +28,8 @@ class DiagCmd {
   static const autonomousOn = 7;
   static const autonomousOff = 8;
   static const camFlash = 9;
+  static const motorLeft = 10;   /* left motor only (diagnostic) */
+  static const motorRight = 11;  /* right motor only (diagnostic) */
 }
 
 /// Individual connection link statuses for the dashboard.
@@ -108,6 +111,12 @@ class ConnectionService extends ChangeNotifier {
   BluetoothDevice? _selectedDevice;
   List<BluetoothDiscoveryResult> _discoveredDevices = [];
 
+  // Persistent line accumulator for Bluetooth stream chunking.
+  // Holds incomplete UTF-8/JSON fragments across Bluetooth data events.
+  String _btLineBuffer = '';
+  final Utf8Decoder _btUtf8Decoder = Utf8Decoder();
+  static const int _btMaxLineBuffer = 4096;
+
   String get url => _url.isEmpty ? AppSettings.instance.endpoint : _url;
 
   /// True when the endpoint is a direct WebSocket (boat gateway) rather
@@ -181,13 +190,11 @@ class ConnectionService extends ChangeNotifier {
   Future<void> _tryConnect() async {
     if (!_want) return;
 
-    // Try Bluetooth first if enabled and device selected
-    final s = AppSettings.instance;
-    if (s.flashManual || _selectedDevice != null) {
-      // Check if Bluetooth is enabled
-      final isEnabled = await _bluetooth.isEnabled;
-      if (isEnabled == true) {
-        if (_selectedDevice != null) {
+    // Try Bluetooth first if a device is selected
+    if (_selectedDevice != null) {
+      try {
+        final isEnabled = await _bluetooth.isEnabled;
+        if (isEnabled == true) {
           await _connectBluetooth(_selectedDevice!);
           if (_bluetoothConnection != null && _bluetoothConnection!.isConnected) {
             status = LinkStatus.online;
@@ -198,10 +205,18 @@ class ConnectionService extends ChangeNotifier {
               if (_want) notifyListeners();
             });
             notifyListeners();
-            return; // Bluetooth connected, skip MQTT
+            return; // Bluetooth connected, skip MQTT/WS
           }
+        } else {
+          _log('Bluetooth is not enabled. Falling back to Wi-Fi/MQTT...');
+          linkMainBluetooth.status = LinkStatus.offline;
         }
+      } catch (e) {
+        _log('Bluetooth connect attempt failed: $e. Falling back to Wi-Fi/MQTT...');
+        linkMainBluetooth.status = LinkStatus.offline;
       }
+    } else {
+      _log('No Bluetooth device selected. Pair with "RiverClean-Boat" first, then select it. Falling back to Wi-Fi/MQTT...');
     }
 
     // Fall back to MQTT/WebSocket
@@ -210,28 +225,44 @@ class ConnectionService extends ChangeNotifier {
 
   Future<void> _connectBluetooth(BluetoothDevice device) async {
     try {
-      _log('Connecting Bluetooth to ${device.name} (${device.address})...');
+      _log('Connecting Bluetooth to ${device.name ?? device.address} (${device.address})...');
       final connection = await BluetoothConnection.toAddress(device.address);
       _bluetoothConnection = connection;
+      _btLineBuffer = '';
       _bluetoothSubscription = connection.input!.listen((data) {
-        final text = utf8.decode(data, allowMalformed: true);
-        _ingest(text);
+        _btLineBuffer += _btUtf8Decoder.convert(data);
+        if (_btLineBuffer.length > _btMaxLineBuffer) {
+          _log('Bluetooth line buffer exceeded limit, resetting');
+          _btLineBuffer = '';
+        }
+        while (_btLineBuffer.contains('\n')) {
+          final idx = _btLineBuffer.indexOf('\n');
+          final line = _btLineBuffer.substring(0, idx).trim();
+          _btLineBuffer = _btLineBuffer.substring(idx + 1);
+          if (line.isNotEmpty) {
+            _ingest(line);
+          }
+        }
       }, onDone: () {
         _log('Bluetooth disconnected');
+        _btLineBuffer = '';
         _bluetoothConnection = null;
         _bluetoothSubscription?.cancel();
         _bluetoothSubscription = null;
         if (_want) {
           linkMainBluetooth.status = LinkStatus.offline;
+          status = LinkStatus.offline;
           notifyListeners();
           _scheduleRetry();
         }
+      }, onError: (e) {
+        _log('Bluetooth stream error: $e');
       });
-      _log('Bluetooth connected: ${device.name}');
+      _log('Bluetooth connected: ${device.name ?? device.address}');
     } on Exception catch (e) {
       _log('Bluetooth connect failed: $e');
       _bluetoothConnection = null;
-      rethrow;
+      linkMainBluetooth.status = LinkStatus.offline;
     }
   }
 
@@ -305,6 +336,7 @@ class ConnectionService extends ChangeNotifier {
 
     final client = MqttServerClient.withPort(_url, id, port);
     client.useWebSocket = true;
+    client.websocketProtocols = MqttClientConstants.protocolsSingleDefault;
     client.logging(on: false);
     client.keepAlivePeriod = 60;
     client.connectionTimeout = 30000;
@@ -386,6 +418,11 @@ class ConnectionService extends ChangeNotifier {
       }
     } on Exception {
       parseErrors++;
+      /* Non-JSON lines are firmware debug output (e.g.
+       * "[MAIN] LINE TEST LEFT: IN_A(GPIO17)=1 ... line OK") sent over
+       * Bluetooth/WS — surface them in the app debug log so remote
+       * testers can screenshot the diagnostic verdict. */
+      if (text.startsWith('[')) _log(text);
     }
   }
 
@@ -451,6 +488,18 @@ class ConnectionService extends ChangeNotifier {
     notifyListeners();
 
     try {
+      // Request Bluetooth location permission (required on Android 12+)
+      final status = await Permission.bluetoothScan.request();
+      if (!status.isGranted) {
+        final locStatus = await Permission.location.request();
+        if (!locStatus.isGranted) {
+          _log('Bluetooth location permission denied — cannot scan for devices');
+          linkMainBluetooth.status = LinkStatus.offline;
+          notifyListeners();
+          return _discoveredDevices;
+        }
+      }
+
       // Ensure Bluetooth is enabled
       final isEnabled = await _bluetooth.isEnabled;
       if (isEnabled != true) {
@@ -458,8 +507,26 @@ class ConnectionService extends ChangeNotifier {
         await Future.delayed(const Duration(seconds: 2));
       }
 
+      // Add already-bonded/paired devices first so user doesn't wait
+      final bonded = await _bluetooth.getBondedDevices();
+      for (final d in bonded) {
+        if (!_discoveredDevices.any((x) => x.device.address == d.address)) {
+          _discoveredDevices.add(BluetoothDiscoveryResult(
+            device: d,
+            rssi: -50,
+          ));
+        }
+      }
+      notifyListeners();
+
+      // Scan for unbonded discoverable devices
       await for (final r in _bluetooth.startDiscovery()) {
-        _discoveredDevices.add(r);
+        final idx = _discoveredDevices.indexWhere((x) => x.device.address == r.device.address);
+        if (idx >= 0) {
+          _discoveredDevices[idx] = r;
+        } else {
+          _discoveredDevices.add(r);
+        }
         notifyListeners();
       }
     } catch (e) {
@@ -476,6 +543,7 @@ class ConnectionService extends ChangeNotifier {
     s.btDeviceAddress = device.address;
     await s.save();
     notifyListeners();
+    await connect();
   }
 
   /// Connect directly by MAC address (more reliable than scanning)
@@ -624,6 +692,16 @@ class ConnectionService extends ChangeNotifier {
       _log('CAM flash ${on ? 'ON' : 'OFF'}');
     }
     return err;
+  }
+
+  /// Test left motor only via DIAG_CMD_MOTOR_LEFT (cmd 10).
+  String? testMotorLeft({int pwm = 150, int durationMs = 0}) {
+    return sendCommand(DiagCmd.motorLeft, value: pwm, durationMs: durationMs);
+  }
+
+  /// Test right motor only via DIAG_CMD_MOTOR_RIGHT (cmd 11).
+  String? testMotorRight({int pwm = 150, int durationMs = 0}) {
+    return sendCommand(DiagCmd.motorRight, value: pwm, durationMs: durationMs);
   }
 
   // ========================================================================

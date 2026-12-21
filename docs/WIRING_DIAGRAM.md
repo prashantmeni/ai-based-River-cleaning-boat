@@ -42,8 +42,8 @@ power-up. This diagram reflects the pin assignments in docs/PIN_MAPPING.md.
                |               |   | 5V  <- logic  |
                |               |   | GND ----------+-- Common GND
                |               |   | ENA <- GPIO25 |
-               |               |   | IN1 <- GPIO26 |
-               |               |   | IN2 <- GPIO12 |
+               |               |   | IN1 <- GPIO17 |
+               |               |   | IN2 <- GPIO16 |
                |               |   | ENB <- GPIO27 |
                |               |   | IN3 <- GPIO14 |
                |               |   | IN4 <- GPIO19 |

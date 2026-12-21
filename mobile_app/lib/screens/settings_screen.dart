@@ -118,15 +118,24 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _discovering = true);
     _discoveredDevices = [];
     setState(() {});
-    final devices = await svc.scanBluetooth();
-    setState(() {
-      _discoveredDevices = devices;
-      _discovering = false;
-    });
-    if (devices.isEmpty && mounted) {
-      setState(() => _savedMsg = 'No Bluetooth devices found.');
-    } else if (mounted) {
-      setState(() => _savedMsg = 'Found ${devices.length} device(s).');
+    try {
+      final devices = await svc.scanBluetooth();
+      if (mounted) {
+        setState(() {
+          _discoveredDevices = devices;
+          _discovering = false;
+        });
+        if (devices.isEmpty) {
+          setState(() => _savedMsg = 'No Bluetooth devices found.');
+        } else {
+          setState(() => _savedMsg = 'Found ${devices.length} device(s).');
+        }
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _discovering = false);
+        setState(() => _savedMsg = 'Bluetooth scan error: $e');
+      }
     }
     await Future<void>.delayed(const Duration(seconds: 2));
     if (mounted) setState(() => _savedMsg = '');
@@ -199,6 +208,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              // Quick connect buttons
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        _endpointCtrl.text = 'ws://192.168.4.1:81';
+                        conn.disconnect();
+                        conn.connect('ws://192.168.4.1:81');
+                        setState(() => _savedMsg = 'Connecting to Boat Wi-Fi (192.168.4.1:81)…');
+                      },
+                      icon: const Icon(Icons.wifi, size: 16, color: Colors.teal),
+                      label: const Text('Connect to Boat Wi-Fi', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        _endpointCtrl.text = 'wss://broker.hivemq.com:8884/mqtt';
+                        conn.disconnect();
+                        conn.connect('wss://broker.hivemq.com:8884/mqtt');
+                        setState(() => _savedMsg = 'Connecting to Cloud MQTT…');
+                      },
+                      icon: const Icon(Icons.cloud, size: 16, color: Colors.blue),
+                      label: const Text('Connect to Cloud MQTT', style: TextStyle(fontSize: 12)),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Boat Wi-Fi: SSID="RiverClean-Boat", Password="riverclean2026", IP=192.168.4.1, Port=81',
+                style: TextStyle(fontSize: 11, color: Colors.grey, fontFamily: 'monospace'),
               ),
             ],
           ),
@@ -397,6 +442,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ),
         const SizedBox(height: 16),
 
+        // Wi-Fi & Wiring Connections Info Card
+        _modernCard(
+          context,
+          title: 'Wi-Fi & WIRING CONNECTIONS INFO',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Wi-Fi / Radio (main controller)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Boat Wi-Fi AP SSID', 'RiverClean-Boat'),
+              _infoRow('Boat Wi-Fi AP Password', 'riverclean2026'),
+              _infoRow('SoftAP IP Address', '192.168.4.1'),
+              _infoRow('WebSocket Port', '81'),
+              _infoRow('ESP-NOW Channel', '1 (fixed)'),
+              _infoRow('ESP-NOW Peer', 'FF:FF:FF:FF:FF:FF (broadcast)'),
+              const Divider(),
+              const Text(
+                'Router (optional STA)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Router SSID', AppSettings.instance.wifiSsid.isEmpty ? 'Not configured' : AppSettings.instance.wifiSsid),
+              _infoRow('Router Password', AppSettings.instance.wifiPassword.isEmpty ? 'Not configured' : '••••••••'),
+              const Divider(),
+              const Text(
+                'Motor Driver (HW-095 / L298N)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Left Motor ENA (PWM)', 'GPIO 25 — remove jumper cap'),
+              _infoRow('Left Motor IN1 (dir A)', 'GPIO 17'),
+              _infoRow('Left Motor IN2 (dir B)', 'GPIO 16'),
+              _infoRow('Right Motor ENB (PWM)', 'GPIO 27 — remove jumper cap'),
+              _infoRow('Right Motor IN3 (dir A)', 'GPIO 14'),
+              _infoRow('Right Motor IN4 (dir B)', 'GPIO 19'),
+              const Divider(),
+              const Text(
+                'Conveyor (2nd HW-095)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Conveyor EN (PWM)', 'GPIO 23 — remove jumper cap'),
+              _infoRow('Conveyor IN1 (dir A)', 'GPIO 22 — fixed HIGH'),
+              _infoRow('Conveyor IN2 (dir B)', 'GPIO 21 — fixed LOW'),
+              const Divider(),
+              const Text(
+                'Sensors & Peripherals',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Ultrasonic Left TRIG', 'GPIO 32'),
+              _infoRow('Ultrasonic Left ECHO', 'GPIO 33 (5V→3.3V divider)'),
+              _infoRow('Ultrasonic Right TRIG', 'NOT USED (bin status only)'),
+              _infoRow('Ultrasonic Right ECHO', 'GPIO 15 (spare)'),
+              _infoRow('GPS UART RX', 'GPIO 4 (NMEA @9600)'),
+              _infoRow('GPS UART TX', 'GPIO 13 (freed from ultrasonic)'),
+              _infoRow('TDS Sensor ADC', 'GPIO 34 (ADC1_CH6, 0–2.3 V max)'),
+              _infoRow('Buzzer', 'GPIO 5'),
+              _infoRow('CAM Flash LED', 'GPIO 4 (via ESP-NOW cmd 9)'),
+              const Divider(),
+              const Text(
+                'Status LEDs',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('Status LED Red', 'GPIO 26 (fault / not ready)'),
+              _infoRow('Status LED Green', 'GPIO 18 (ready)'),
+              _infoRow('Status LED Blue', 'GPIO 2 (Internet blink / solid)'),
+              const Divider(),
+              const Text(
+                'ESP32-CAM (stream)',
+                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
+              ),
+              _infoRow('CAM Stream Port', '8080 (MJPEG /stream)'),
+              _infoRow('CAM Flash LED', 'GPIO 4'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 16),
+
         // Bluetooth Device Selection Card
         _modernCard(
           context,
@@ -428,8 +550,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   Expanded(
                     child: OutlinedButton.icon(
                       onPressed: _selectedDevice == null ? null : () async {
+                        setState(() => _savedMsg = 'Connecting to ${_selectedDevice!.name ?? "device"}…');
                         await ConnectionService.instance.selectDevice(_selectedDevice!);
-                        setState(() => _savedMsg = 'Bluetooth device saved.');
+                        setState(() => _savedMsg = 'Connected to ${_selectedDevice!.name ?? "device"}.');
                       },
                       icon: const Icon(Icons.device_hub, size: 16),
                       label: const Text('Connect Selected'),
@@ -697,6 +820,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           Text(label, style: const TextStyle(fontSize: 12, color: Colors.grey)),
           Text(value, style: const TextStyle(fontSize: 12, fontFamily: 'monospace', fontWeight: FontWeight.w600)),
+        ],
+      ),
+    );
+  }
+
+  Widget _infoRow(String label, String value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(label, style: const TextStyle(fontSize: 11, color: Colors.grey)),
+          Text(value, style: const TextStyle(fontSize: 11, fontFamily: 'monospace', fontWeight: FontWeight.w600)),
         ],
       ),
     );

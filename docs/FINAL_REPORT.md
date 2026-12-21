@@ -68,7 +68,7 @@ shared/, dashboard/, dashboard-ui/, tests/, plus README.md and .gitignore.
   obstacle.cpp, safety.cpp, serial_rx.cpp, telemetry.cpp, ws_gateway.cpp
 
 ### Dashboard
-- dashboard-ui/ — React + TypeScript + Vite + Tailwind SPA: 9 pages, live
+- dashboard-ui/ — React + TypeScript + Vite + Tailwind SPA: 5 pages, live
   WebSocket client, demo mode, CSV export, 51 vitest tests (see
   dashboard-ui/README.md)
 - dashboard/index.html — legacy telemetry UI (sections A–F), bounded manual controls
@@ -125,7 +125,7 @@ flood-filled blob → confidence from measured contrast/area/fill → shape
 heuristic class), and the main controller counts accepted detections per
 class into telemetry (`bottle_count` / `bag_count` / `debris_count`).
 
-**Status indicators (main controller):** GPIO17 = red (not ready: fault, no
+**Status indicators (main controller):** GPIO26 = red (not ready: fault, no
 GPS fix, or CAM link lost), GPIO18 = green (ready: all nominal), GPIO2 =
 blue (blinking while connecting to the internet, solid once Wi-Fi + MQTT are
 up), GPIO5 = buzzer (one beep on successful internet connection).
@@ -329,7 +329,7 @@ ESP32 hardware.
   reference-meter check. Bench without probe reads the ~140 mV floating
   floor — documented as expected, raw mV always shown beside ppm.
   Dashboard (Sensors panel + CSV) and Flutter Monitor show both fields;
-  51/51 tests, lint, tsc, flutter analyze, release APK all green.
+  57/57 tests, lint, tsc, flutter analyze, release APK all green.
 - Dashboard: `tsc --noEmit`, 51/51 vitest, eslint clean after stream-UI
   removal + *Waste separated* panel + count parsing/CSV columns.
 - Status LED/buzzer firmware flashed (blue blink→solid on MQTT connect +

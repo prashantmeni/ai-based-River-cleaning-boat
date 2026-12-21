@@ -138,6 +138,7 @@ export const DIAG_CMD = {
   CONVEYOR_OFF: 6,
   AUTONOMOUS_ON: 7,
   AUTONOMOUS_OFF: 8,
+  CAM_FLASH: 9,
 } as const;
 
 export type DiagCmdCode = (typeof DIAG_CMD)[keyof typeof DIAG_CMD];

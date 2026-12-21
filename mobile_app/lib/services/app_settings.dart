@@ -19,7 +19,7 @@ class AppSettings {
   String endpoint = 'wss://broker.hivemq.com:8884/mqtt';
   int manualPwm = 150;
   String cameraStreamUrl = '';
-  String wifiSsid = 'Laxmi_Venkateshwar_Krupa';
+  String wifiSsid = '';
   String wifiPassword = '';
 
   bool flashAuto = false;
@@ -71,7 +71,7 @@ class AppSettings {
     endpoint = 'wss://broker.hivemq.com:8884/mqtt';
     manualPwm = 150;
     cameraStreamUrl = '';
-    wifiSsid = 'Laxmi_Venkateshwar_Krupa';
+    wifiSsid = '';
     wifiPassword = '';
     flashAuto = false;
     flashManual = false;
